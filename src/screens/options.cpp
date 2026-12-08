@@ -7,6 +7,7 @@
 #include "exe_ui.h"
 #include "hooks.h"
 #include "screens/controls.h"
+#include "screens/widget_items.h"
 #include "speech.h"
 #include "textcap.h"
 
@@ -58,9 +59,9 @@ class OptionsMenuScreen : public Screen {
       if (!c.active()) continue;
       if (c.is_text()) { pending_label = textcap::speakable(c.text()); continue; }
       std::string id = std::format("options.page{}.{}", o.tab_index(), n++);
-      if (c.is_button() && c.is_toggle()) add_checkbox(b, id, c);
+      if (c.is_button() && c.is_toggle()) b.add_item(ControlId::structural(id), checkbox_item(c));
       else if (c.is_slider()) add_slider(b, id, pending_label, c);
-      else if (c.is_combo()) add_combo(b, id, pending_label, c);
+      else if (c.is_combo()) b.add_item(ControlId::structural(id), combo_item(pending_label, c));
       else if (c.is_list()) add_list(b, id, c);
       else continue;
       pending_label.clear();
@@ -80,18 +81,6 @@ class OptionsMenuScreen : public Screen {
   }
   static WidgetA close_button(const OptionsScreen& o) { return o.buttons.size() >= 2 ? o.buttons[1] : WidgetA{}; }
 
-  static void add_checkbox(GraphBuilder& b, const std::string& id, WidgetA c) {
-    std::string label = c.caption(), tag = c.tooltip_tag();
-    bool on = c.pressed();
-    auto v = std::make_shared<NodeVtable>();
-    v->control_type = &kToggleType;
-    v->announcements = {NodeAnnouncement([label] { return label; }, false, announcement_kinds::kLabel),
-                        NodeAnnouncement([on] { return std::string(on ? strings::kOn : strings::kOff); }, true, announcement_kinds::kValue)};
-    v->on_activate = [c] { c.activate(); };
-    v->state_text = [c] { return std::string(c.pressed() ? strings::kOn : strings::kOff); };
-    v->on_tooltip = [tag] { std::string t = textcap::speakable(hooks::localize(tag.c_str())); speech::speak(t.empty() ? std::string(strings::kNoTooltip) : t, true); };
-    b.add_item(ControlId::structural(id), v);
-  }
   static std::string percent(float v01) { return std::format("{} {}", (int)std::lround(v01 * 100), strings::kPercent); }
   static void add_slider(GraphBuilder& b, const std::string& id, std::string label, WidgetA c) {
     float value = c.slider_value();
@@ -101,30 +90,6 @@ class OptionsMenuScreen : public Screen {
                         NodeAnnouncement([value] { return percent(value); }, true, announcement_kinds::kValue)};
     v->on_adjust = [c](int sign, bool large) { c.set_slider(c.slider_value() + sign * (large ? kSliderLargeStep : kSliderStep)); };
     v->state_text = [c] { return percent(c.slider_value()); };
-    b.add_item(ControlId::structural(id), v);
-  }
-  static void add_combo(GraphBuilder& b, const std::string& id, std::string label, WidgetA c) {
-    std::vector<std::string> items = c.combo_items();
-    int idx = c.combo_index();
-    std::string value = idx >= 0 && idx < (int)items.size() ? textcap::speakable(items[(size_t)idx]) : std::string();
-    auto v = std::make_shared<NodeVtable>();
-    v->control_type = &kComboType;
-    v->announcements = {NodeAnnouncement([label] { return label; }, false, announcement_kinds::kLabel),
-                        NodeAnnouncement([value] { return value; }, true, announcement_kinds::kValue)};
-    v->on_adjust = [c](int sign, bool) {
-      int n = (int)c.combo_items().size(), i = c.combo_index() + sign;
-      if (n == 0) return;
-      if (i < 0) i = 0; if (i >= n) i = n - 1;
-      if (i != c.combo_index()) c.set_combo(i);
-    };
-    v->state_text = [c] {
-      std::vector<std::string> items = c.combo_items();
-      int i = c.combo_index();
-      MessageBuilder m;
-      m.fragment(i >= 0 && i < (int)items.size() ? textcap::speakable(items[(size_t)i]) : std::string(strings::kEmpty));
-      gd::strings::push_position(m, i + 1, (int)items.size());
-      return m.build();
-    };
     b.add_item(ControlId::structural(id), v);
   }
   // The key-binding table, read-only for now: one row per action, "action, key, key".

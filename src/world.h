@@ -220,6 +220,14 @@ std::string follow_target_label();
 // The ' key: play the route ping toward the follow target and return "label, N away, H o'clock" (with a
 // "blocked" note when it can't be reached directly). Empty when nothing is being followed.
 std::string follow_ping();
+// The other members of your multiplayer party, nearest first, at any distance (the list the aerial map draws its Group
+// icons from). Empty alone or in no party.
+struct PartyMember { unsigned id = 0; std::string name; Vec3 pos; float dist = 0; };
+std::vector<PartyMember> party_members();
+std::string party_dump();          // dev: /party
+// Shift+L / Alt+L: make a party member the follow target -- the one already followed, else the nearest; next = the one
+// after it. False with no party members.
+bool follow_party_member(bool next);
 bool follow_position(Vec3& out);   // the follow target's position (a live entity re-resolved); false when not following
 // Ctrl+' (2026-10-02): the reviewed thing becomes the follow target by id (a moving entity is tracked, never its
 // position remembered). Returns its label; empty = nothing reviewed. A map pick or P replaces it.

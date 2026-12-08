@@ -88,3 +88,9 @@ pushed to the wheel's maximum (`exe_ui::aerial_zoom_set(135)`, both fields so th
 new reach) and the player's value restored on leaving. Decided against (with the player): gathering the icons
 ourselves beyond the sighted reach, and flagging quest-bound POIs from an offline table -- parity first.
 Dev: `/mapmarkers` (typed, named), `/mapnuggets` (raw).
+
+## Party members (type 1; static RE of Game.dll 1.3.1.2, 2026-12-08)
+`GameEngine::GetPlayerManagerClient()->GetPlayerInfoCache()` = `vector<PlayerNetBasicInfo>`, 0x140 each: +0x08 player object
+id, +0x20 party (0 = none), +0x28 WorldVec3 networked position, +0xa0 u16 name. GetDetailMapData marks the records sharing
+your party, at the live Player's coords when `Entity::IsInWorld`, else at the networked position. `world::party_members`
+does the same. Dev: `/party`.

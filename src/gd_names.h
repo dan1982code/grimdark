@@ -22,6 +22,15 @@ inline constexpr const char* GameEngine_Update = "?Update@GameEngine@GAME@@QEAAX
 // public: class GAME::Player * __ptr64 __cdecl GAME::GameEngine::GetMainPlayer(void)const __ptr64
 inline constexpr const char* GameEngine_GetMainPlayer_DLL = "Game.dll";
 inline constexpr const char* GameEngine_GetMainPlayer = "?GetMainPlayer@GameEngine@GAME@@QEBAPEAVPlayer@2@XZ";
+// public: unsigned int __cdecl GAME::GameEngine::GetPlayerId(void)const __ptr64
+inline constexpr const char* GameEngine_GetPlayerId_DLL = "Game.dll";
+inline constexpr const char* GameEngine_GetPlayerId = "?GetPlayerId@GameEngine@GAME@@QEBAIXZ";
+// public: class GAME::PlayerManagerClient * __ptr64 __cdecl GAME::GameEngine::GetPlayerManagerClient(void)const __ptr64
+inline constexpr const char* GameEngine_GetPlayerManagerClient_DLL = "Game.dll";
+inline constexpr const char* GameEngine_GetPlayerManagerClient = "?GetPlayerManagerClient@GameEngine@GAME@@QEBAPEAVPlayerManagerClient@2@XZ";
+// public: class mem::vector<struct GAME::PlayerNetBasicInfo> const & __ptr64 __cdecl GAME::PlayerManagerClient::GetPlayerInfoCache(void)const __ptr64
+inline constexpr const char* PlayerManagerClient_GetPlayerInfoCache_DLL = "Game.dll";
+inline constexpr const char* PlayerManagerClient_GetPlayerInfoCache = "?GetPlayerInfoCache@PlayerManagerClient@GAME@@QEBAAEBV?$vector@UPlayerNetBasicInfo@GAME@@@mem@@XZ";
 // public: class GAME::GameCamera * __ptr64 __cdecl GAME::GameEngine::GetCamera(void) __ptr64
 inline constexpr const char* GameEngine_GetCamera_DLL = "Game.dll";
 inline constexpr const char* GameEngine_GetCamera = "?GetCamera@GameEngine@GAME@@QEAAPEAVGameCamera@2@XZ";

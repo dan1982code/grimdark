@@ -1,3 +1,14 @@
+# Unreleased
+
+- New: the Multiplayer screen on the main menu is accessible. `tab` moves between its parts and `ctrl tab` switches between joining and hosting.
+  - Join: the list of games, with players, difficulty, whether a game needs a password, and "unavailable" for games the game shows greyed out. Enter chooses a game, then Start joins it. Start says which game it will join, and does nothing until you have chosen one. `space` on a game reads its level range, loot, version and ping.
+  - The number of games is spoken once the list has loaded. The filter drop-downs only take effect when you use refresh; that is how the game works.
+  - Host: game name, password, number of players, level range, auto party, loot and PvP, plus difficulty and game mode.
+  - Your friends list, with the game's own Join Game button.
+  - The password prompt, and the messages that say why you can't join a game. Passwords are never read out: you hear "star" for each character.
+- New: `shift l` walks to a member of your multiplayer party, without finding them in the `ctrl m` list first. It says their name, distance and direction, and goes to the one you are already following, or else the nearest. `alt l` switches to the next member. Each press walks to where they are at that moment.
+- A party member you picked from `ctrl m` is now tracked however far away they go. Before, `l` and `'` went to where they had last been nearby.
+
 # 0.7.0 (2026-11-19)
 
 - Works with Grim Dawn 1.3.1.2. The previous game version is no longer supported.

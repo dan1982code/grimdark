@@ -123,6 +123,25 @@ Measured windows (1600x900 positions are the widgets' own, not needed by the mod
 - Delete Character window (vtable exe+0x30b138): TEXT 'DELETE', TEXT prompt, EDIT, A1 Accept (enabled once the
   box reads DELETE), A1 Cancel; no hidden byte known -- open = `manager+0xf8 == window`.
 
+### Multiplayer (app state 6; measured on 1.3.1.2, 2026-12-08; RVAs here are 1.3.1.2's)
+- Screen vtable exe+0x30e3e0, a child of the root. HandleMouseEvent exe+0xe6920, button listener exe+0xe6080 (its `this` is
+  screen+0xb8), update exe+0xe42d0. Widget slots are the `MultiplayerScreen::k*` constants in `exe_ui.h`. `+0xf8` = the open
+  dialog, as on the main menu: password `+0x7d0` (exe+0x30cc58), message `+0x7e0` (the popup layer class, but a child of THIS
+  screen, not of the root), difficulty `+0x7e8` (the main menu's dialog), game mode `+0x7f0` (exe+0x30c408).
+- **Table** exe+0x30d768 (servers `+0x728`, friends `+0x720`, custom maps): rows `vector<Row*>` `+0x260/+0x268`, selected row
+  `+0x19c`. A left-down writes the index (exe+0xb53bb); the listeners (exe+0xe5fd0) only look for a double click. Row:
+  `vector<u16string>` cells `+0`, `vector<Color>` `+0x48`, data `+0x60`.
+- Server cells: lock, name, type, players, levels, difficulty, hardcore, auto party, loot, PvP, version, ping; icons are
+  "[texture]...tex" strings (difficulty names exe+0xe9cf0). Row data = an `IPVNetworkAddress` + the host's Steam id `+0x90`
+  (exe+0xe90d0). A row the game would refuse has a plain grey name colour (0.65 x3), the others 0.85/0.80/0.75.
+- **The selection is an index, starts at row 0, and a refresh reorders the rows**: keep the Steam id, re-point the index.
+- Join (exe+0xe72b0) checks version, expansion, mode, full, hardcore, level and difficulty (each a message), then asks for the
+  password if `server+0x2e0`, and only then connects (exe+0xe9e20).
+- Filter panel `+0x710`: rebuilt on Internet (exe+0x30e020) <-> LAN (exe+0x30e120, the refresh button only). Its check boxes
+  apply at once; the drop-downs' listener is an empty stub, so they apply on refresh. "Ascendant" filtered nothing when tried.
+- Friend rows are "name
+status" in cell 1. The character picker `+0x800` is the main menu's class.
+
 ## Tutorial tips -- the tip manager at `[main_obj+0xbe0]` (ctor exe+0x1087f0, a DisplayWidget)
 No `UITutorial` object exists; tutorial tips and notifications are entries of one manager. `+0x08` is a
 `std::deque<Tip*>` (MSVC: map +0x10, mapsize +0x18, offset +0x20, size +0x28; 2 pointers per block). A Tip

@@ -24,7 +24,7 @@ struct Dialog {
 static Dialog dialog() {
   Dialog d;
   MainMenu mm = exe_ui::main_menu();
-  void* win = mm ? mm.sub_window(MainMenu::kWinDifficulty) : nullptr;
+  void* win = mm ? mm.sub_window(MainMenu::kWinDifficulty) : exe_ui::multiplayer_screen().widget(exe_ui::MultiplayerScreen::kWinDifficulty).p;  // the Host tab opens the same dialog
   if (!win || exe_ui::window_hidden_flag(win, MainMenu::kDifficultyHidden)) return d;
   d.window = exe_ui::window_node(win);
   std::vector<WidgetA> all = d.window.buttons();

@@ -24,6 +24,8 @@ constexpr uintptr_t kEditA = 0x30e660;          // framework A edit box (draw ex
 constexpr uintptr_t kSliderA = 0x30e598;        // options slider (ctor exe+0xeb020; thumb math exe+0xebf26)
 constexpr uintptr_t kComboA = 0x30d340;         // drop-down (commit exe+0xab951)
 constexpr uintptr_t kListA = 0x30d5f8;          // key-binding table (ctor exe+0xaf8f0, rows exe+0xafe20)
+constexpr uintptr_t kTableA = 0x30d768;         // selectable table (HandleMouseEvent exe+0xb5090; rows +0x260, selected +0x19c)
+constexpr uintptr_t kMultiplayerVt = 0x30e3e0;  // the multiplayer screen (HandleMouseEvent exe+0xe6920, buttons exe+0xe6080)
 constexpr uintptr_t kOptionsScreenVt = 0x30db98, kOptionsPanelVt = 0x30e738, kOptionsPageVt = 0x30dc88;  // measured live 2026-08-22
 constexpr uintptr_t kConvWindowVt = 0x316888, kConvRowVt = 0x3167f0;  // ctors exe+0x16ed80 / exe+0x16dd90
 constexpr uintptr_t kPopupLayerVt = 0x30ce48;   // modal layer at the root holding a popup window (measured live: the name-exists box)
@@ -291,6 +293,10 @@ Popup popup() {
     if (layer.vtable_rva() != rva::kPopupLayerVt || !layer.active()) continue;
     for (WidgetA w : layer.children()) if (w.vtable_rva() == rva::kPopupWindowVt && w.active()) return {w};
   }
+  // The multiplayer screen hangs its messages ("This game is full.") on itself, not on the root.
+  WidgetA own{multiplayer_screen().current_sub_window()};
+  if (own && own.vtable_rva() == rva::kPopupLayerVt && own.active())
+    for (WidgetA w : own.children()) if (w.vtable_rva() == rva::kPopupWindowVt && w.active()) return {w};
   return {};
 }
 std::string Popup::text() const {
@@ -318,15 +324,13 @@ std::string read_ascii(const void* base, size_t off) {   // a std::string (char)
   if (!s.u.ptr || !read_mem(s.u.ptr, buf.data(), s.size)) return {};
   return buf;
 }
-}  // namespace
-std::vector<MainMenu::Character> MainMenu::characters() const {
-  std::vector<Character> out;
-  void* pk = rdp(p, kPicker);
+std::vector<MainMenu::Character> picker_characters(void* pk) {
+  std::vector<MainMenu::Character> out;
   if (!pk) return out;
   char* b = (char*)rdp(pk, kPk_Begin); char* e = (char*)rdp(pk, kPk_End);
   if (!b || !e || e < b || (size_t)(e - b) > 64 * kEntry_Size) return out;
   for (char* it = b; it + kEntry_Size <= e; it += kEntry_Size) {
-    Character c;
+    MainMenu::Character c;
     c.name = read_u16(it, kEntry_Name);
     c.class_tag = read_ascii(it, kEntry_Class);
     c.level = rd_or<uint32_t>(it, kEntry_Level, 0);
@@ -337,9 +341,8 @@ std::vector<MainMenu::Character> MainMenu::characters() const {
   }
   return out;
 }
-int MainMenu::selected_character() const { void* pk = rdp(p, kPicker); return pk ? rd_or<int>(pk, kPk_Selected, -1) : -1; }
-bool MainMenu::select_character(int index) const {
-  void* pk = rdp(p, kPicker);
+int picker_selected(void* pk) { return pk ? rd_or<int>(pk, kPk_Selected, -1) : -1; }
+bool picker_select(void* pk, int index) {
   if (!pk) return false;
   char* b = (char*)rdp(pk, kPk_Begin); char* e = (char*)rdp(pk, kPk_End);
   int n = (b && e && e >= b) ? (int)((e - b) / kEntry_Size) : 0;
@@ -351,9 +354,88 @@ bool MainMenu::select_character(int index) const {
   else if (index >= first + per) write_int(pk, kPk_First, index - per + 1);
   return true;
 }
+}  // namespace
+std::vector<MainMenu::Character> MainMenu::characters() const { return picker_characters(rdp(p, kPicker)); }
+int MainMenu::selected_character() const { return picker_selected(rdp(p, kPicker)); }
+bool MainMenu::select_character(int index) const { return picker_select(rdp(p, kPicker), index); }
 void* MainMenu::sub_window(unsigned slot_off) const { return rdp(p, slot_off); }
 void* MainMenu::current_sub_window() const { return rdp(p, off::kMenu_CurrentSub); }
 WidgetA window_node(void* window) { return {window}; }
+
+// ---- the multiplayer screen (2026-12-08, docs/exe-ui-layout.md "Multiplayer") ----
+namespace {
+constexpr size_t kTb_RowsBegin = 0x260, kTb_RowsEnd = 0x268, kTb_Selected = 0x19c;
+constexpr size_t kRow_Colours = 0x48, kRow_Data = 0x60;       // vector<Color> (4 floats per cell); the server's address block
+constexpr size_t kServer_SteamId = 0x90, kServer_AddressSize = 0x90;
+constexpr size_t kMaxRows = 2000, kMaxCells = 16;
+std::vector<void*> table_rows(void* t) {
+  std::vector<void*> out;
+  char* b = (char*)rdp(t, kTb_RowsBegin); char* e = (char*)rdp(t, kTb_RowsEnd);
+  if (!b || !e || e < b) return out;
+  size_t n = (size_t)(e - b) / sizeof(void*);
+  for (size_t i = 0; i < n && i < kMaxRows; ++i) out.push_back(rdp(b, i * sizeof(void*)));   // null kept: the position is the index
+  return out;
+}
+std::vector<std::string> row_cells(void* row) {
+  std::vector<std::string> cells;
+  char* b = (char*)rdp(row, 0); char* e = (char*)rdp(row, 8);
+  if (!b || !e || e < b) return cells;
+  size_t n = (size_t)(e - b) / sizeof(MsvcStringW);
+  for (size_t i = 0; i < n && i < kMaxCells; ++i) cells.push_back(read_u16(b, i * sizeof(MsvcStringW)));
+  return cells;
+}
+uint64_t server_id(void* row) {
+  void* d = rdp(row, kRow_Data);
+  if (!d) return 0;
+  uint64_t id = rd_or<uint64_t>(d, kServer_SteamId, 0);
+  if (id) return id;
+  // A LAN game has no Steam id: FNV-1a over the address block past its vtable pointer.
+  uint8_t a[kServer_AddressSize] = {};
+  if (!read_mem(d, a, sizeof a)) return 0;
+  id = 1469598103934665603ull;
+  for (size_t i = 8; i < sizeof a; ++i) { id ^= a[i]; id *= 1099511628211ull; }
+  return id;
+}
+// The game draws a server it would refuse in plain grey and the others in its warm text colour (the name cell).
+bool row_greyed(void* row) {
+  struct { float r, g, b, a; } c;
+  return rd(rdp(row, kRow_Colours), sizeof c, c) && c.r == c.g && c.g == c.b;
+}
+}  // namespace
+MultiplayerScreen multiplayer_screen() {
+  for (WidgetA c : root().children()) if (c.vtable_rva() == rva::kMultiplayerVt) return {c.p};
+  return {};
+}
+WidgetA MultiplayerScreen::widget(unsigned slot_off) const { return {rdp(p, slot_off)}; }
+void* MultiplayerScreen::current_sub_window() const { return rdp(p, off::kMenu_CurrentSub); }
+bool MultiplayerScreen::hosting() const { return widget(kTabHost).pressed(); }
+WidgetA MultiplayerScreen::refresh_button() const {
+  std::vector<WidgetA> b = widget(kFilterPanel).buttons();
+  return !b.empty() && !b[0].is_toggle() ? b[0] : WidgetA{};
+}
+std::vector<MultiplayerScreen::Server> MultiplayerScreen::servers() const {
+  std::vector<Server> out;
+  for (void* row : table_rows(rdp(p, kServerList))) {
+    Server s{server_id(row), row_cells(row), row_greyed(row)};
+    if (s.id) out.push_back(std::move(s));
+  }
+  return out;
+}
+bool MultiplayerScreen::select_server(uint64_t id) const {
+  WidgetA t = widget(kServerList);
+  std::vector<void*> rows = table_rows(t.p);
+  for (size_t i = 0; i < rows.size(); ++i)
+    if (id && server_id(rows[i]) == id) return t.table_index() == (int)i || t.set_table_index((int)i);
+  return false;
+}
+std::vector<MainMenu::Character> MultiplayerScreen::characters() const { return picker_characters(rdp(p, kPicker)); }
+int MultiplayerScreen::selected_character() const { return picker_selected(rdp(p, kPicker)); }
+bool MultiplayerScreen::select_character(int index) const { return picker_select(rdp(p, kPicker), index); }
+bool WidgetA::is_table() const { return vtable_rva() == rva::kTableA; }
+int WidgetA::table_index() const { return table_rows(p).empty() ? -1 : rd_or<int>(p, kTb_Selected, -1); }
+bool WidgetA::set_table_index(int index) const {
+  return is_table() && index >= 0 && index < (int)table_rows(p).size() && write_int(p, kTb_Selected, index);
+}
 bool window_hidden_flag(void* window, unsigned flag_off) { return rd_or<uint8_t>(window, flag_off, 1) != 0; }
 
 // ---- framework B ----
@@ -1230,7 +1312,7 @@ std::vector<std::vector<std::string>> WidgetA::list_rows() const {
   if (!b || !e || e < b) return out;
   size_t n = ((char*)e - (char*)b) / sizeof(void*);
   for (size_t i = 0; i < n && i < 256; ++i) {
-    void* row = rdp(b, i * sizeof(void*));  // a vector<u16string>
+    void* row = rdp(b, i * sizeof(void*));  // a vector<u16string> (both table classes)
     std::vector<std::string> cells;
     void* cb = rdp(row, 0); void* ce = rdp(row, 8);
     if (cb && ce && ce >= cb) { size_t m = ((char*)ce - (char*)cb) / 32; for (size_t j = 0; j < m && j < 8; ++j) cells.push_back(read_u16(cb, j * 32)); }

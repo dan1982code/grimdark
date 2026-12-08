@@ -175,6 +175,9 @@ std::vector<gd::hooks::Hook> g_hooks;
 struct Api {
   void* (*GetMainPlayer)(const void*) = nullptr;
   const MemVec* (*GetMarkerUIDs)(const void*) = nullptr;   // Player::GetMarkerUIDs -> mem::vector<UniqueId> (16 bytes each)
+  unsigned (*GetPlayerId)(const void*) = nullptr;
+  void* (*GetPlayerManagerClient)(const void*) = nullptr;
+  const MemVec* (*GetPlayerInfoCache)(const void*) = nullptr;   // mem::vector<PlayerNetBasicInfo>, see party_members
   void* (*GetCamera)(void*) = nullptr;
   void* (*Entity_GetCoords)(const void*, void*) = nullptr;
   void* (*Entity_GetRegion)(const void*) = nullptr;
@@ -319,6 +322,9 @@ void load_api() {
   if (!g_api.field) log::writef("world: export {} not found", #ID)
   LOAD(GetMainPlayer, GameEngine_GetMainPlayer);
   LOAD(GetMarkerUIDs, Player_GetMarkerUIDs);
+  LOAD(GetPlayerId, GameEngine_GetPlayerId);
+  LOAD(GetPlayerManagerClient, GameEngine_GetPlayerManagerClient);
+  LOAD(GetPlayerInfoCache, PlayerManagerClient_GetPlayerInfoCache);
   LOAD(GetCamera, GameEngine_GetCamera);
   LOAD(Entity_GetCoords, Entity_GetCoords);
   LOAD(Entity_GetRegion, Entity_GetRegion);
@@ -1830,6 +1836,82 @@ std::string custom_symbol_name(const void* tex, std::string* path_out) {
 }
 }  // namespace
 
+// ---- the multiplayer party ----
+// PlayerNetBasicInfo (0x140; offsets from PlayerManagerClient::GetPlayerLocation, PartyManager::GetParty and
+// GameEngine::GetDetailMapData in Game.dll 1.3.1.2): +0x08 player object id, +0x20 party (0 = none), +0x28 WorldVec3
+// the last networked position, +0xa0 basic_string<u16> name. The map marks the records that share your party, at the
+// live Player's position while that object is in the world and at the networked one otherwise; so do we.
+namespace {
+struct PlayerRec { unsigned id; int party; unsigned char wv[24]; char16_t name[64]; size_t name_len; };
+int read_player_records(PlayerRec* out, int max, unsigned* me) {
+  __try {
+    void* pm = g_api.GetPlayerManagerClient(g_game_engine);
+    const MemVec* v = pm ? g_api.GetPlayerInfoCache(pm) : nullptr;
+    if (!v || !v->begin) return 0;
+    *me = g_api.GetPlayerId(g_game_engine);
+    int n = 0;
+    for (const char* r = (const char*)v->begin; r + 0x140 <= (const char*)v->end && n < max; r += 0x140, ++n) {
+      PlayerRec& o = out[n];
+      o.id = *(const unsigned*)(r + 0x08);
+      o.party = *(const int*)(r + 0x20);
+      memcpy(o.wv, r + 0x28, sizeof o.wv);
+      const MsvcStringW* s = (const MsvcStringW*)(r + 0xa0);
+      const char16_t* src = s->capacity >= 8 ? s->u.ptr : s->u.buf;
+      o.name_len = src ? (s->size < 64 ? s->size : 64) : 0;
+      memcpy(o.name, src, o.name_len * sizeof(char16_t));
+    }
+    return n;
+  } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+// The map's own test before it trusts the live object: Entity::IsInWorld, the virtual at +0x60.
+bool live_player(void* e) {
+  __try { return (*(bool (***)(void*))e)[0x60 / 8](e); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+}  // namespace
+
+std::vector<PartyMember> party_members() {
+  load_api();
+  std::vector<PartyMember> out;
+  Vec3 me;
+  if (!g_game_engine || !g_api.GetPlayerManagerClient || !g_api.GetPlayerInfoCache || !g_api.GetPlayerId || !player_position(me)) return out;
+  static PlayerRec recs[16];
+  unsigned my_id = 0;
+  int n = read_player_records(recs, 16, &my_id), party = 0;
+  for (int i = 0; i < n; ++i) if (recs[i].id == my_id) party = recs[i].party;
+  if (!party) return out;
+  for (int i = 0; i < n; ++i) {
+    const PlayerRec& r = recs[i];
+    if (r.id == my_id || r.party != party) continue;
+    PartyMember m;
+    m.id = r.id;
+    m.name = gd::strings::strip_markup(log::utf8(std::u16string_view(r.name, r.name_len)));
+    Buf wv{};
+    void* e = gameapi::object_by_id(r.id);
+    if (e && object_is_a(e, g_api.Player_StaticClassInfo ? g_api.Player_StaticClassInfo() : nullptr) && live_player(e) && entity_world_vec(e, wv)) {
+      m.pos = world_pos_of(wv);
+    } else {
+      wv = Buf{};
+      memcpy(wv.b, r.wv, sizeof r.wv);
+      if (!world_point(wv.b, m.pos)) continue;   // no position received yet
+    }
+    m.dist = std::sqrt((m.pos.x - me.x) * (m.pos.x - me.x) + (m.pos.z - me.z) * (m.pos.z - me.z));
+    out.push_back(std::move(m));
+  }
+  std::sort(out.begin(), out.end(), [](const PartyMember& a, const PartyMember& b) { return a.dist < b.dist; });
+  return out;
+}
+std::string party_dump() {
+  std::string s;
+  static PlayerRec recs[16];
+  unsigned my_id = 0;
+  load_api();
+  int n = g_game_engine && g_api.GetPlayerManagerClient && g_api.GetPlayerInfoCache && g_api.GetPlayerId ? read_player_records(recs, 16, &my_id) : 0;
+  s += std::format("{} players in the game, my id {}\n", n, my_id);
+  for (int i = 0; i < n; ++i) s += std::format("  id={} party={} '{}' networked at {}\n", recs[i].id, recs[i].party, log::utf8(std::u16string_view(recs[i].name, recs[i].name_len)), wv_text(recs[i].wv));
+  for (const PartyMember& m : party_members()) s += std::format("member {:6.1f} id={} '{}' at ({:.1f},{:.1f},{:.1f})\n", m.dist, m.id, m.name, m.pos.x, m.pos.y, m.pos.z);
+  return s;
+}
+
 std::vector<MapMarker> map_markers() {
   load_api();
   std::vector<MapMarker> out;
@@ -1888,6 +1970,7 @@ std::vector<MapMarker> map_markers() {
     }
   }
 
+  std::vector<PartyMember> party = party_members();
   for (const Raw& rw : raws) {
     const Vec3& pos = rw.pos;
     MapMarker m{};
@@ -1907,6 +1990,13 @@ std::vector<MapMarker> map_markers() {
     else if (he) m.label = he->label;
     else m.label = nugget_type_name(rw.type);
     if (he) m.id = he->id;
+    if (rw.type == 1) {   // a party member: their own id, so following the marker tracks them at any distance
+      float near_d = 10.0f;
+      for (const PartyMember& pm : party) {
+        float d = std::sqrt((pm.pos.x - pos.x) * (pm.pos.x - pos.x) + (pm.pos.z - pos.z) * (pm.pos.z - pos.z));
+        if (d < near_d) { near_d = d; m.id = pm.id; }
+      }
+    }
     m.quest = rw.type == 6;   // a point of interest: the quest-bound ones exist only while their task is active
     if (m.label.empty()) m.label = std::string(gd::strings::kMapMarker);
     out.push_back(std::move(m));
@@ -3244,17 +3334,39 @@ std::string follow_review_land() {
 bool has_follow_target() { return g_follow_active; }
 std::string follow_target_label() { return g_follow_label; }
 
+// The follow target now: a party member at any distance, another live entity while it is near, else the last known point.
+static void refresh_follow_pos() {
+  if (!g_follow_id || is_point_id(g_follow_id)) return;
+  for (const PartyMember& m : party_members()) if (m.id == g_follow_id) { g_follow_pos = m.pos; return; }
+  void* e = find_entity(g_follow_id);
+  Buf wv;
+  if (e && entity_world_vec(e, wv)) g_follow_pos = world_pos_of(wv);
+}
+
+bool follow_party_member(bool next) {
+  std::vector<PartyMember> ms = party_members();
+  if (ms.empty()) return false;
+  // Stepping goes by id: the nearest-first order changes as people move, and would skip someone in a party of four.
+  size_t pick = 0;
+  const PartyMember *after = nullptr, *lowest = &ms[0];
+  bool following = false;
+  for (size_t i = 0; i < ms.size(); ++i) {
+    if (g_follow_active && ms[i].id == g_follow_id) { pick = i; following = true; }
+    if (ms[i].id < lowest->id) lowest = &ms[i];
+    if (g_follow_active && ms[i].id > g_follow_id && (!after || ms[i].id < after->id)) after = &ms[i];
+  }
+  const PartyMember& m = next && following ? (after ? *after : *lowest) : ms[pick];
+  set_follow_target(m.id, m.pos, m.name);
+  return true;
+}
+
 std::string follow_ping() {
   if (!g_follow_active) return {};
   g_last_selected_follow = true;
   Vec3 me;
   if (!player_position(me)) return {};
+  refresh_follow_pos();
   Vec3 target = g_follow_pos;
-  if (g_follow_id && !is_point_id(g_follow_id)) {   // a live entity: track its current position, else keep the last known
-    void* e = find_entity(g_follow_id);
-    Buf wv;
-    if (e && entity_world_vec(e, wv)) { target = world_pos_of(wv); g_follow_pos = target; }
-  }
   std::string kind = route_kind(me, target, g_follow_id, !g_follow_unexplored);
   play_route_sound(kind, target);
   float dx = target.x - me.x, dz = target.z - me.z;
@@ -3295,12 +3407,8 @@ bool last_selection_is_follow() { return g_last_selected_follow && g_follow_acti
 
 bool follow_position(Vec3& out) {
   if (!g_follow_active) return false;
+  refresh_follow_pos();
   out = g_follow_pos;
-  if (g_follow_id && !is_point_id(g_follow_id)) {
-    void* e = find_entity(g_follow_id);
-    Buf wv;
-    if (e && entity_world_vec(e, wv)) { out = world_pos_of(wv); g_follow_pos = out; }
-  }
   return true;
 }
 

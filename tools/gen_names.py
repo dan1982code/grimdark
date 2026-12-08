@@ -13,6 +13,9 @@ ENTRIES = [
     # ---- in-game objects (src/world.cpp) ----
     ("GameEngine_Update", "Game", r"GAME::GameEngine::Update\(int\)"),
     ("GameEngine_GetMainPlayer", "Game", r"GAME::GameEngine::GetMainPlayer\(void\)"),
+    ("GameEngine_GetPlayerId", "Game", r"GAME::GameEngine::GetPlayerId\(void\)"),
+    ("GameEngine_GetPlayerManagerClient", "Game", r"GAME::GameEngine::GetPlayerManagerClient\(void\)"),
+    ("PlayerManagerClient_GetPlayerInfoCache", "Game", r"GAME::PlayerManagerClient::GetPlayerInfoCache\(void\)"),
     ("GameEngine_GetCamera", "Game", r"GAME::GameEngine::GetCamera\(void\)"),
     ("GameEngine_GetAllTargetsInRadius", "Game", r"GAME::GameEngine::GetAllTargetsInRadius\("),
     ("ControllerPlayer_Update", "Game", r"GAME::ControllerPlayer::Update\(int\)"),

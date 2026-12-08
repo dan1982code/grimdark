@@ -63,6 +63,11 @@ struct WidgetA {
   bool set_combo(int index) const;   // writes the index and fires the listeners (what choosing a row does)
   bool is_list() const;            // exe+0x30d5f8: the key-binding table, rows of u16 cells (action, key, key)
   std::vector<std::vector<std::string>> list_rows() const;
+  // The selectable table (exe+0x30d768: servers, friends, custom maps): the same rows, plus a selected index the
+  // screens read every frame (a left-down writes it, exe+0xb53bb; its listeners only look for a double click).
+  bool is_table() const;
+  int table_index() const;         // -1 = no rows
+  bool set_table_index(int index) const;
 };
 
 // A modal popup of the menu tree (e.g. "A character with that name already exists."): a layer widget at the
@@ -105,6 +110,32 @@ struct MainMenu {
   static constexpr unsigned kCreateCharacterHidden = 0x288, kDifficultyHidden = 0x350, k4thHidden = 0x29e;
 };
 MainMenu main_menu();
+
+// The multiplayer screen (app state 6; docs/exe-ui-layout.md "Multiplayer"): the Join and Host tabs, the server list,
+// the friend list, the character picker (the main menu's class) and one dialog slot. Never held across frames.
+struct MultiplayerScreen {
+  void* p = nullptr;
+  explicit operator bool() const { return p != nullptr; }
+  WidgetA widget(unsigned slot_off) const;   // one of the k* slots below
+  void* current_sub_window() const;          // +0xf8: the open dialog (message, password, difficulty, game mode)
+  bool hosting() const;                      // the Host tab is the one shown
+  WidgetA refresh_button() const;            // icon button of the filter panel (Internet and LAN have their own panels)
+  static constexpr unsigned kBtnAddFriend = 0x270, kBtnJoinFriend = 0x278, kFilterPanel = 0x710, kFriendList = 0x720, kServerList = 0x728,
+                            kBtnStart = 0x758, kBtnDifficulty = 0x760, kBtnGameMode = 0x768, kBtnBack = 0x770, kTabJoin = 0x778, kTabHost = 0x780,
+                            kBtnInternet = 0x788, kBtnLan = 0x790, kWinPassword = 0x7d0, kWinMessage = 0x7e0, kWinDifficulty = 0x7e8, kWinGameMode = 0x7f0,
+                            kTextCount = 0x7f8, kPicker = 0x800, kTextHostName = 0x820, kEditHostName = 0x828, kTextHostPassword = 0x830,
+                            kEditHostPassword = 0x838, kTextMaxPlayers = 0x840, kComboMaxPlayers = 0x848, kTextLevelRange = 0x850,
+                            kEditLevelRange = 0x858, kChkAutoParty = 0x860, kChkPvp = 0x868, kChkInstancedLoot = 0x870;
+  // A server row. `id` names the GAME, not the row: the list reorders on every refresh while the game's own selection
+  // is a row index. It is the host's Steam id (row data +0x90), or a hash of the address when that is 0 (LAN).
+  struct Server { uint64_t id = 0; std::vector<std::string> cells; bool greyed = false; };
+  std::vector<Server> servers() const;
+  bool select_server(uint64_t id) const;     // point the game's selection at this game; false = not listed any more
+  std::vector<MainMenu::Character> characters() const;
+  int selected_character() const;
+  bool select_character(int index) const;
+};
+MultiplayerScreen multiplayer_screen();      // found by its vtable under the root; null when it is not up
 // A sub-window object's tree node: the window object IS its node (measured live 2026-08-22: the Create
 // Character window pointer appears in the manager's child vector as is).
 WidgetA window_node(void* window);

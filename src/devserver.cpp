@@ -348,6 +348,7 @@ static std::string handle(const std::string& path, const std::map<std::string, s
     return out.empty() ? "no hud rects\n" : out;
   }
   if (path == "/mapnuggets") return exe_ui::map_nuggets_dump(parse_int(q.count("max") ? q.at("max") : "80", 80));   // the aerial map's cached icon nuggets (dev)
+  if (path == "/party") return world::party_dump();   // the party members and where the game says they are (dev)
   if (path == "/mapmarkers") return world::map_markers_dump();   // the aerial map's icons, named + nearest-first (dev)
   if (path == "/sonar") {   // the sonar field: ?on=0|1 &radius= &vol= &ref= &floor= &pnear= &pfar= &dnear= &dfar= &force= &window= &hash= &grace=
     if (q.count("on")) sonar::set_enabled(truthy(q.at("on")));

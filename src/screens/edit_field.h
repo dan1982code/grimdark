@@ -23,9 +23,11 @@ class EditSession {
     if (!editing_) return false;
     return code != keys::Escape && code != keys::Enter && code != keys::Tab && code != keys::Up && code != keys::Down;
   }
-  void start(const exe_ui::WidgetA& box) {
+  // masked = a password: typed characters echo as "star" and never reach the speech log.
+  void start(const exe_ui::WidgetA& box, bool masked = false) {
     if (!box) return;
     editing_ = true;
+    masked_ = masked;
     exe_ui::Rect r = box.abs_rect();
     hooks::click(r.x + r.w / 2, r.y + r.h / 2);  // the edit box's mouse handler (exe+0xed980) takes focus
     speech::speak(strings::kEditing, true);
@@ -41,12 +43,13 @@ class EditSession {
     if (!box) { editing_ = false; return; }
     const core::KeySource& ks = hooks::key_source();
     for (char16_t c : hooks::typed_chars()) {
+      if (masked_) { speech::speak(strings::kPasswordStar, true); continue; }
       std::string ch = log::utf8(std::u16string_view(&c, 1));
       speech::speak(c == u' ' ? std::string(strings::kSpace) : ch, true);
     }
     if (ks.just_pressed(keys::Backspace)) {
       std::string now = box.text();
-      speech::speak(now.empty() ? std::string(strings::kEmpty) : last_char(now), true);
+      speech::speak(now.empty() ? std::string(strings::kEmpty) : masked_ ? std::string(strings::kPasswordStar) : last_char(now), true);
     }
     core::GraphNavigator* nav = app::navigator();
     if (ks.just_pressed(keys::Enter) || ks.just_pressed(keys::Escape)) stop();
@@ -63,17 +66,18 @@ class EditSession {
     std::string c = s.substr(i);
     return c == " " ? std::string(strings::kSpace) : c;
   }
-  bool editing_ = false;
+  bool editing_ = false, masked_ = false;
 };
 
 // The edit box as a graph item: label, value (or "empty"), Enter toggles the session.
-inline core::NodeVtablePtr edit_item(std::string label, const exe_ui::WidgetA& box, EditSession& session) {
+inline core::NodeVtablePtr edit_item(std::string label, const exe_ui::WidgetA& box, EditSession& session, bool masked = false) {
   auto v = std::make_shared<core::NodeVtable>();
   v->control_type = &kEditType;
   std::string value = box.text();
+  if (masked && !value.empty()) value = strings::kPasswordSet;
   v->announcements = {core::NodeAnnouncement([label] { return label; }, false, core::announcement_kinds::kLabel),
                       core::NodeAnnouncement([value] { return value.empty() ? std::string(strings::kEmpty) : value; }, false, core::announcement_kinds::kValue)};
-  v->on_activate = [box, &session] { if (session.active()) session.stop(); else session.start(box); };
+  v->on_activate = [box, masked, &session] { if (session.active()) session.stop(); else session.start(box, masked); };
   return v;
 }
 }  // namespace gd::screens

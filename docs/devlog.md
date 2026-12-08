@@ -1361,3 +1361,18 @@ true)` then the drop or (after our own no/yes picker) the destroy. Verified live
 ## 2026-11-19: CLAUDE.md -> AGENTS.md
 The project instructions are one file, `AGENTS.md`, read by both Claude Code and Codex (a Codex copy had drifted a patch
 behind). Older entries here that say CLAUDE.md mean that file.
+
+## 2026-12-08: the Multiplayer screen
+- `screens/multiplayer.cpp` (Join / Host, the password prompt, the game mode dialog), `core/server_row` (row wording, tested),
+  `MultiplayerScreen` in `exe_ui`. `popup()` and the difficulty dialog now also look on the multiplayer screen. The Options
+  check box / drop-down items moved to `screens/widget_items.h`. `EditSession` can mask a password.
+- Verified live through the dev loop: both tabs, every setting changed and put back, filters, name search, LAN, refresh with a
+  chosen game, the password prompt (cancelled), a refusal message, the difficulty and game mode dialogs.
+- Not exercised: an actual join or host, Join Game on an online friend, a LAN game, Custom Game maps, the Crucible.
+- Trap: a synthetic Shift+Tab (`gd.py key tab --shift`) does nothing; use `/action?key=ui.prev`. A blind key script drifted to
+  the main menu because of it and pressed Community. Check the speech after every key and stop on a surprise.
+
+## 2026-12-08: Shift+L / Alt+L, walk to a party member
+- The player followed a friend by picking them in Ctrl+M, then L, over and over: the pick tracked only within find_entity's
+  40 u. `world::party_members` reads the game's own player list instead; a Ctrl+M pick of a party member uses it too.
+- NOT verified live: needs a second player. Check `/party`, a member beyond 40 u, and that Shift being held does not stop the walk.

@@ -13,6 +13,7 @@
 #include "screens/conversation.h"
 #include "screens/create_character.h"
 #include "screens/delete_character.h"
+#include "screens/multiplayer.h"
 #include "screens/options.h"
 #include "screens/loot_filter.h"
 #include "screens/crafting.h"
@@ -214,6 +215,16 @@ static void register_actions() {
     if (!ok) { speech::speak(strings::kNoTarget, true); return; }
     if (!world::walk_to(target)) speech::speak(strings::kCannotWalkThere, true);
   }).bind(0x26);   // L
+  // Shift+L: walk to a party member without finding them in Ctrl+M -- the one you follow, else the nearest. Alt+L: the next
+  // one. They become the follow target, so L walks to them again and ' pings them, wherever they have gone since.
+  auto walk_to_party = [](bool next) {
+    if (!world::follow_party_member(next)) { speech::speak(strings::kNoPartyMembers, true); return; }
+    speech::speak(world::follow_ping(), true);
+    world::Vec3 target;
+    if (world::follow_position(target) && !world::walk_to(target)) speech::speak(strings::kCannotWalkThere, false);
+  };
+  m.register_action("ingame.walkToParty", "Walk to party member", InputCategory::InGame, [walk_to_party] { walk_to_party(false); }).bind(0x26, false, true, false);      // Shift+L
+  m.register_action("ingame.walkToPartyNext", "Walk to next party member", InputCategory::InGame, [walk_to_party] { walk_to_party(true); }).bind(0x26, false, false, true);   // Alt+L
   // P: the nearest unexplored ground within about 200 u that has a route becomes the follow target (' pings it, L walks
   // there). Plain P is free: the game's pause is lifted to Ctrl+P.
   m.register_action("ingame.unexplored", "Nearest unexplored area", InputCategory::InGame,
@@ -306,6 +317,9 @@ void init() {
   g_screens.register_screen(screens::make_create_character());
   g_screens.register_screen(screens::make_delete_character());
   g_screens.register_screen(screens::make_options());
+  g_screens.register_screen(screens::make_multiplayer());
+  g_screens.register_screen(screens::make_multiplayer_password());
+  g_screens.register_screen(screens::make_multiplayer_mode());
   g_screens.register_screen(screens::make_difficulty_select());
   g_screens.register_screen(screens::make_in_game());
   g_screens.register_screen(screens::make_message_box());
